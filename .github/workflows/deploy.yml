@@ -29,11 +29,11 @@ jobs:
           terraform init
           terraform plan -out=tfplan
           terraform apply -auto-approve tfplan
-      - name: Deploy site/index.html to VM over SSH
+      - name: Deploy site/index.html via Azure Run Command
         run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.TF_SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          VM_IP=$(terraform -chdir=infra output -raw vm_public_ip)
-          scp -o StrictHostKeyChecking=no site/index.html azureuser@${VM_IP}:/tmp/index.html
-          ssh -o StrictHostKeyChecking=no azureuser@${VM_IP} "sudo mv /tmp/index.html /var/www/html/index.html && sudo systemctl reload nginx"
+          HTML_B64=$(base64 -w 0 site/index.html)
+          az vm run-command invoke \
+            --resource-group rg-interview-lab-01 \
+            --name vm-ubuntu-lab01 \
+            --command-id RunShellScript \
+            --scripts "sudo mkdir -p /var/www/html && echo '$HTML_B64' | base64 -d | sudo tee /var/www/html/index.html > /dev/null && sudo systemctl restart nginx"
