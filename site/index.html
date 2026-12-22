@@ -1,1 +1,56 @@
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Avia Cloud Lab</title>
+  <style>
+    body { margin:0; font-family:system-ui,sans-serif; background:#0f172a; color:#f8fafc; }
+    header { background:#020617; padding:16px 24px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+    nav a { color:#e2e8f0; text-decoration:none; margin-left:16px; }
+    .wrap { max-width:920px; margin:0 auto; padding:32px 24px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin-top:16px; }
+    .box { background:#1e293b; padding:18px; border-radius:10px; }
+    footer { text-align:center; padding:24px; color:#94a3b8; border-top:1px solid #1e293b; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Avia Cloud Lab</strong>
+    <nav>
+      <a href="#home">Home</a>
+      <a href="#about">About Us</a>
+      <a href="#cards">Cards</a>
+      <a href="#features">Features</a>
+    </nav>
+  </header>
+  <main id="home" class="wrap">
+    <h1>Azure Ubuntu &amp; Security Lab</h1>
+    <ul>
+      <li>Deployed via Terraform and GitHub Actions OIDC.</li>
+      <li>Tests NSG rules, RBAC boundaries, and Log Analytics.</li>
+      <li>Supports Microsoft Foundry and Sentinel security drills.</li>
+    </ul>
+  </main>
+  <section id="cards" class="wrap">
+    <h2>Cards</h2>
+    <div class="grid">
+      <div class="box"><h3>VM &amp; Nginx</h3><p>Ubuntu 24.04 LTS web host.</p></div>
+      <div class="box"><h3>NSG Rules</h3><p>Port 80 and SSH priority checks.</p></div>
+      <div class="box"><h3>Telemetry</h3><p>Log Analytics and KQL queries.</p></div>
+    </div>
+  </section>
+  <section id="about" class="wrap">
+    <h2>About Us</h2>
+    <p>Portfolio lab by Ashwini Budhey focused on cloud administration, IAM, and AI security.</p>
+  </section>
+  <section id="features" class="wrap">
+    <h2>Features</h2>
+    <div class="grid">
+      <div class="box"><h3>No Stored Passwords</h3><p>Uses OIDC federated sign-in.</p></div>
+      <div class="box"><h3>One-Click Cleanup</h3><p>Deletes rg-interview-lab-01 after testing.</p></div>
+    </div>
+  </section>
+  <footer>Bottom Footer — Lab Demo</footer>
+</body>
+</html>
