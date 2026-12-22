@@ -1,0 +1,39 @@
+name: Deploy Ubuntu Lab & Website
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform-and-site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Terraform Init & Apply
+        working-directory: infra
+        env:
+          TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          TF_VAR_ssh_public_key: ${{ secrets.TF_SSH_PUBLIC_KEY }}
+          TF_VAR_my_ip_cidr: ${{ secrets.TF_MY_IP_CIDR }}
+        run: |
+          terraform init
+          terraform plan -out=tfplan
+          terraform apply -auto-approve tfplan
+      - name: Deploy site/index.html to VM over SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.TF_SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          VM_IP=$(terraform -chdir=infra output -raw vm_public_ip)
+          scp -o StrictHostKeyChecking=no site/index.html azureuser@${VM_IP}:/tmp/index.html
+          ssh -o StrictHostKeyChecking=no azureuser@${VM_IP} "sudo mv /tmp/index.html /var/www/html/index.html && sudo systemctl reload nginx"
