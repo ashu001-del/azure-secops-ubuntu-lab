@@ -9,5 +9,4 @@
 
 ## 2. Azure API Management (APIM) AI Gateway Policy Pattern
 Enforces Entra ID JWT validation before forwarding traffic to an LLM backend, then caps token consumption per consumer or subscription to prevent abuse and cost spikes:
-
-```
+- Test verification on `apim-secops-lab-01` (post-teardown): `401 Unauthorized` without a token transitioned to `404 Resource Not Found` with a valid Bearer token (`validate-jwt` accepted, `httpbin.org/chat/completions` path miss; Trace UI showed a warning).
