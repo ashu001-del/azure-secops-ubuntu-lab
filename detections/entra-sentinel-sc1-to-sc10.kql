@@ -1,0 +1,185 @@
+// ============================================================================
+// File: detections/entra-sentinel-sc1-to-sc10.kql
+// Lab:  Microsoft Entra ID + Microsoft Sentinel + Defender XDR SOAR Lab
+// Scope: Scheduled KQL Analytics Rules (SC1 - SC10) mapped to MITRE ATT&CK
+// Suggested Rule Cadence: Every 5m | Lookback: 30m | SOAR Trigger: Name has "SC"
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// SC1: Impossible Travel / Multi-Location Sign-In (TA0001 - Initial Access)
+// ----------------------------------------------------------------------------
+let lookback = 30m;
+let timeDeltaThreshold = 2h;
+let signins = SigninLogs
+| where TimeGenerated > ago(lookback)
+| where ResultType == 0
+| extend City = tostring(LocationDetails.city),
+         Country = tostring(LocationDetails.countryOrRegion),
+         Lat = todouble(LocationDetails.geoCoordinates.latitude),
+         Lon = todouble(LocationDetails.geoCoordinates.longitude)
+| where isnotempty(IPAddress) and isnotempty(Country);
+signins
+| join kind=inner (signins) on UserPrincipalName
+| where TimeGenerated1 > TimeGenerated
+| where IPAddress1 != IPAddress
+| where (TimeGenerated1 - TimeGenerated) <= timeDeltaThreshold
+| extend TimeDiffMinutes = datetime_diff("minute", TimeGenerated1, TimeGenerated)
+| project
+    TimeGenerated,
+    UserPrincipalName,
+    SourceIP = IPAddress,
+    SourceLocation = strcat(City, ", ", Country),
+    DestIP = IPAddress1,
+    DestLocation = strcat(City1, ", ", Country1),
+    TimeDiffMinutes,
+    AppDisplayName;
+
+// ----------------------------------------------------------------------------
+// SC2: MFA Fatigue / Repeated Prompts (TA0006 - Credential Access)
+// ----------------------------------------------------------------------------
+SigninLogs
+| where TimeGenerated > ago(30m)
+| where ResultType in ("500121", "50074", "50076")
+| extend FailureReason = tostring(Status.failureReason),
+         ClientIP = tostring(IPAddress)
+| summarize
+    PromptCount = count(),
+    DistinctIPs = make_set(ClientIP, 10),
+    Apps = make_set(AppDisplayName, 10),
+    FirstAttempt = min(TimeGenerated),
+    LastAttempt = max(TimeGenerated)
+    by UserPrincipalName, bin(TimeGenerated, 15m)
+| where PromptCount >= 3
+| project FirstAttempt, LastAttempt, UserPrincipalName, PromptCount, DistinctIPs, Apps;
+
+// ----------------------------------------------------------------------------
+// SC3: Privilege Escalation / Role Changes (TA0004 - Privilege Escalation)
+// ----------------------------------------------------------------------------
+AuditLogs
+| where TimeGenerated > ago(30m)
+| where OperationName has_any (
+    "Add member to role",
+    "Add eligible member to role",
+    "Add scoped member to role"
+)
+| extend ActorUPN = tostring(InitiatedBy.user.userPrincipalName),
+         ActorApp = tostring(InitiatedBy.app.displayName),
+         RoleName = tostring(TargetResources[0].displayName),
+         TargetUser = tostring(TargetResources[0].modifiedProperties[0].newValue)
+| project TimeGenerated, OperationName, Result, ActorUPN, ActorApp, RoleName, TargetUser;
+
+// ----------------------------------------------------------------------------
+// SC4: Multi-Location & Failed Sign-In Spike (TA0006 / TA0001)
+// ----------------------------------------------------------------------------
+SigninLogs
+| where TimeGenerated > ago(30m)
+| where ResultType != 0
+| extend Country = tostring(LocationDetails.countryOrRegion),
+         City = tostring(LocationDetails.city)
+| summarize
+    FailedCount = count(),
+    DistinctIPCount = dcount(IPAddress),
+    IPs = make_set(IPAddress, 15),
+    Locations = make_set(strcat(City, ", ", Country), 15),
+    ResultCodes = make_set(ResultType, 10)
+    by UserPrincipalName, bin(TimeGenerated, 15m)
+| where FailedCount >= 5 and DistinctIPCount >= 2
+| project TimeGenerated, UserPrincipalName, FailedCount, DistinctIPCount, IPs, Locations, ResultCodes;
+
+// ----------------------------------------------------------------------------
+// SC5: Suspicious Inbox Forwarding / Rule Creation (TA0009 / TA0010)
+// ----------------------------------------------------------------------------
+OfficeActivity
+| where TimeGenerated > ago(30m)
+| where Operation in ("New-InboxRule", "Set-InboxRule", "Set-Mailbox")
+| where Parameters has_any ("ForwardTo", "ForwardingSmtpAddress", "RedirectTo", "DeleteCopyOfMessage")
+| project TimeGenerated, UserId, Operation, ClientIP, Parameters, OriginatingServer;
+
+// ----------------------------------------------------------------------------
+// SC6: Conditional Access Policy Modified or Deleted (TA0005 - Defense Evasion)
+// ----------------------------------------------------------------------------
+AuditLogs
+| where TimeGenerated > ago(30m)
+| where Category == "Policy"
+| where OperationName has_any (
+    "Update conditional access policy",
+    "Delete conditional access policy",
+    "Add conditional access policy"
+)
+| extend ActorUPN = tostring(InitiatedBy.user.userPrincipalName),
+         ActorApp = tostring(InitiatedBy.app.displayName),
+         PolicyName = tostring(TargetResources[0].displayName),
+         IPAddress = tostring(InitiatedBy.user.ipAddress)
+| project TimeGenerated, OperationName, Result, ActorUPN, ActorApp, IPAddress, PolicyName;
+
+// ----------------------------------------------------------------------------
+// SC7: External Guest User Invited or Added (TA0003 - Persistence)
+// ----------------------------------------------------------------------------
+AuditLogs
+| where TimeGenerated > ago(30m)
+| where OperationName has_any (
+    "Invite external user",
+    "Add user",
+    "Invite external user by b2b direct connect"
+)
+| extend ActorUPN = tostring(InitiatedBy.user.userPrincipalName),
+         InvitedUser = tostring(TargetResources[0].userPrincipalName),
+         UserType = tostring(TargetResources[0].type)
+| where InvitedUser contains "#EXT#" or OperationName contains "external"
+| project TimeGenerated, OperationName, Result, ActorUPN, InvitedUser, UserType;
+
+// ----------------------------------------------------------------------------
+// SC8: Illicit App Consent / High-Privilege API Permission (TA0003 / TA0006)
+// ----------------------------------------------------------------------------
+AuditLogs
+| where TimeGenerated > ago(30m)
+| where OperationName has_any (
+    "Add app role assignment to service principal",
+    "Add delegated permission grant",
+    "Consent to application"
+)
+| extend ActorUPN = tostring(InitiatedBy.user.userPrincipalName),
+         AppDisplayName = tostring(TargetResources[0].displayName),
+         TargetId = tostring(TargetResources[0].id),
+         ModifiedProps = tostring(TargetResources[0].modifiedProperties)
+| project TimeGenerated, OperationName, Result, ActorUPN, AppDisplayName, TargetId, ModifiedProps;
+
+// ----------------------------------------------------------------------------
+// SC9: Emergency Break-Glass Account Activity Detected (TA0004 / TA0005)
+// ----------------------------------------------------------------------------
+let BreakGlassAccounts = dynamic(["breakglass", "test.breakglass01"]);
+union isfuzzy=true
+(
+    SigninLogs
+    | where TimeGenerated > ago(30m)
+    | where UserPrincipalName has_any (BreakGlassAccounts)
+    | project TimeGenerated, SourceTable = "SigninLogs", Actor = UserPrincipalName, Detail = tostring(AppDisplayName), IPAddress, Result = ResultType
+),
+(
+    AuditLogs
+    | where TimeGenerated > ago(30m)
+    | extend ActorUPN = tostring(InitiatedBy.user.userPrincipalName),
+             TargetUPN = tostring(TargetResources[0].userPrincipalName)
+    | where ActorUPN has_any (BreakGlassAccounts) or TargetUPN has_any (BreakGlassAccounts)
+    | project TimeGenerated, SourceTable = "AuditLogs", Actor = ActorUPN, Detail = OperationName, IPAddress = tostring(InitiatedBy.user.ipAddress), Result = Result
+);
+
+// ----------------------------------------------------------------------------
+// SC10: Bulk User Deletion or Mass Account Suspension (TA0040 - Impact)
+// ----------------------------------------------------------------------------
+AuditLogs
+| where TimeGenerated > ago(30m)
+| where Category == "UserManagement"
+| where OperationName has_any ("Delete user", "Disable account")
+| extend ActorUPN = tostring(InitiatedBy.user.userPrincipalName),
+         TargetUser = tostring(TargetResources[0].userPrincipalName)
+| where ActorUPN !contains "breakglass"
+| summarize
+    ActionCount = count(),
+    Operations = make_set(OperationName, 10),
+    AffectedUsers = make_set(TargetUser, 25),
+    FirstAction = min(TimeGenerated),
+    LastAction = max(TimeGenerated)
+    by ActorUPN, bin(TimeGenerated, 15m)
+| where ActionCount >= 3
+| project FirstAction, LastAction, ActorUPN, ActionCount, Operations, AffectedUsers;
